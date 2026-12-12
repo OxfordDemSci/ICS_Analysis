@@ -884,6 +884,34 @@ def load_dept_vars(df, edit_path):
     return pd.merge(df, dept_vars, how='left', left_on=['inst_id', 'uoa_id'], right_on=['inst_id', 'uoa_id']).drop('uoa_id', axis=1)
 
 
+def validate_topic_lookup(topic_lookup, manual_path):
+    """Verify topic names and themes by ID before attaching labels to cases."""
+    topics = pd.read_csv(manual_path.parent / 'dashboard' / 'topics.csv')
+    topics = topics.set_index('topic_id', verify_integrity=True).sort_index()
+    themes = pd.read_csv(manual_path / 'topic_lookup' / 'grand_impact_themes.csv')
+    themes = themes.set_index('Grand Theme Number', verify_integrity=True)
+    actual = topic_lookup.set_index('topic_id', verify_integrity=True).sort_index()
+    if actual.index.hasnans or not actual.index.equals(topics.index):
+        raise ValueError("Topic lookup and dashboard must cover the same topic IDs")
+
+    comparisons = [
+        ('topic_name', topics['topic_name_long']),
+        ('topic_name_short', topics['topic_name']),
+        ('cluster_id', topics['group_id']),
+        ('cluster_name_short', topics['topic_group']),
+        ('cluster_name_short', topics['group_id'].map(themes['Grand Theme Name Short'])),
+        ('cluster_name', topics['group_id'].map(themes['Grand Theme Name'])),
+    ]
+    bad_ids = set()
+    for field, reference in comparisons:
+        observed = actual[field].astype('string').str.strip()
+        expected = reference.astype('string').str.strip()
+        valid = observed.eq(expected) & expected.ne('')
+        bad_ids.update(actual.index[~valid.fillna(False)])
+    if bad_ids:
+        raise ValueError(f"Topic names or themes disagree for topic IDs {sorted(bad_ids)}")
+
+
 @log_row_count
 def load_topic_data(df, manual_path, topic_path):
     """
@@ -946,6 +974,7 @@ def load_topic_data(df, manual_path, topic_path):
         print("WARNING: Not including topic lookup data.")
         return df
 
+    validate_topic_lookup(topic_lookup, manual_path)
     topic_lookup = topic_lookup.rename({'description': 'topic_description', 'narrative': 'topic_narrative'}, axis=1)
 
     try:
