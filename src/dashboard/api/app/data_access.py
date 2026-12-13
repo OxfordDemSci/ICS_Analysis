@@ -8,6 +8,7 @@ from .data_queries import (
 )
 from .data_types import (
     BeneficiaryType,
+    CountryFilters,
     FunderType,
     PostCodeAreaType,
     ThresholdType,
@@ -78,10 +79,6 @@ def get_ics_database_topics(topic: str | None = None) -> Dict[str, dict]:
 
 def get_data(
     threshold: float,
-    countries_specific_extracted: bool,
-    countries_union_extracted: bool,
-    countries_region_extracted: bool,
-    countries_global_extracted: bool,
     table_page: int,
     items_per_page: int,
     topic: str | None = None,
@@ -91,13 +88,11 @@ def get_data(
     uoa: str | None = None,
     uoa_name: str | None = None,
     funder: str | None = None,
+    *,
+    country_filters: CountryFilters = CountryFilters(),
 ) -> Dict[str, List[Dict[str, str]]]:
     data = query_dashboard_data(
         threshold,
-        countries_specific_extracted,
-        countries_union_extracted,
-        countries_region_extracted,
-        countries_global_extracted,
         table_page,
         items_per_page,
         topic,
@@ -107,5 +102,6 @@ def get_data(
         uoa,
         uoa_name,
         funder,
+        country_filters=country_filters,
     )
     return data

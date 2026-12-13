@@ -1,6 +1,6 @@
-import * as _utils from './utils.js?version=3'
-import * as _quartile from './quartile.js?version=1'
-import * as _ImageFromRGB from './createImageFromRGBdata.js?version=1'
+import * as _utils from './utils.js?version=20261213'
+import * as _quartile from './quartile.js?version=20261213'
+import * as _ImageFromRGB from './createImageFromRGBdata.js?version=20261213'
 
 function uniqueArray2(arr) {
     var a = [];
@@ -201,6 +201,10 @@ export function updateGlobalImactMap(_map, _layer, geoJson, dataCountries_counts
     
     _utils.removeSelectedLayer(_map, "countriy_count");
     
+    if (!dataCountries_counts.length) {
+        document.getElementById('legend_mapGlobal_info').textContent = 'No matching countries';
+        return;
+    }
     let palette  = getPaletteGlobalImactMap(dataCountries_counts, palette_colors);
 
     RestyleLayerGlobalImactMap(_layer, palette);

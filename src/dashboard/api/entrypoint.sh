@@ -1,4 +1,5 @@
 #!/bin/bash
+set -e
 
 # Function to check if the PostgreSQL database is ready
 database_ready() {
@@ -15,5 +16,5 @@ done
 python3 ./scripts/insert_data.py
 
 # Start the Flask app
-gunicorn --config gunicorn.config.py wsgi:app
+exec gunicorn --config gunicorn.config.py wsgi:app
 

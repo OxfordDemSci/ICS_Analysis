@@ -1,8 +1,4 @@
 
-.label_settings{
- font-weight: 500;
-}
-
 #btnViewDetailsInfoBox{
     cursor: pointer;
     color: black;
@@ -160,6 +156,17 @@
     float: left;
     /*    z-index: 8000 !important;*/
 }   
+
+#map_global .country-label {
+    background: transparent;
+    border: 0;
+    box-shadow: none;
+    color: #233a4f;
+    font: 600 10px/1.2 Arial, sans-serif;
+    padding: 0;
+    pointer-events: none;
+    text-shadow: 0 0 2px white, 0 0 3px white, 0 0 4px white;
+}
 
 #map_uk {
     width: 100%;

@@ -7,6 +7,40 @@ info:
   version: "1.0.0"
 servers:
   - url: "/api"
+components:
+  parameters:
+    countries_specific_extracted:
+      name: countries_specific_extracted
+      in: query
+      description: Include case studies that explicitly name the country.
+      required: false
+      schema:
+        type: boolean
+        default: true
+    countries_union_extracted:
+      name: countries_union_extracted
+      in: query
+      description: Include case studies that name a union containing the country.
+      required: false
+      schema:
+        type: boolean
+        default: true
+    countries_region_extracted:
+      name: countries_region_extracted
+      in: query
+      description: Include case studies that name a region containing the country.
+      required: false
+      schema:
+        type: boolean
+        default: true
+    countries_global_extracted:
+      name: countries_global_extracted
+      in: query
+      description: Include case studies that report global impact.
+      required: false
+      schema:
+        type: boolean
+        default: true
 paths:
   /init:
     get:
@@ -36,35 +70,7 @@ paths:
           required: true
           schema:
             type: number
-            format: float        
-        - name: countries_specific_extracted
-          in: query
-          description: Filter countries by countries specified
-          required: true
-          schema:
-            type: boolean
-            default: true
-        - name: countries_union_extracted
-          in: query
-          description: Filter countries by union specified
-          required: true
-          schema:
-            type: boolean
-            default: true
-        - name: countries_region_extracted
-          in: query
-          description: Filter countries by region specified
-          required: true
-          schema:
-            type: boolean
-            default: false
-        - name: countries_global_extracted
-          in: query
-          description: Filter countries by global extent if applicable
-          required: true
-          schema:
-            type: boolean
-            default: false
+            format: float
         - name: table_page
           in: query
           description: Page number of table
@@ -79,6 +85,10 @@ paths:
             type: integer
             format: int32
             default: 500
+        - $ref: "#/components/parameters/countries_specific_extracted"
+        - $ref: "#/components/parameters/countries_union_extracted"
+        - $ref: "#/components/parameters/countries_region_extracted"
+        - $ref: "#/components/parameters/countries_global_extracted"
         - name: topic
           in: query
           description: Topic to query
@@ -125,7 +135,7 @@ paths:
             type: string
       tags:
         - "ICS data filtered by parameters"
-      summary: "Data filtered by topic, threshold (both required), and postcode_area (institutions), beneficiary (country) and uao (all optional). If optional parameters are null, they will default to all - parameters are case sensitive."
+      summary: "Filter case studies by threshold and optional dashboard settings."
       responses:
         "200":
           description: "Successfully read and filtered topics by parameters"
@@ -144,34 +154,6 @@ paths:
           schema:
             type: number
             format: float
-        - name: countries_specific_extracted
-          in: query
-          description: Filter countries by countries specified
-          required: true
-          schema:
-            type: boolean
-            default: true
-        - name: countries_union_extracted
-          in: query
-          description: Filter countries by union specified
-          required: true
-          schema:
-            type: boolean
-            default: true
-        - name: countries_region_extracted
-          in: query
-          description: Filter countries by region specified
-          required: true
-          schema:
-            type: boolean
-            default: false
-        - name: countries_global_extracted
-          in: query
-          description: Filter countries by global extent if applicable
-          required: true
-          schema:
-            type: boolean
-            default: false
         - name: table_page
           in: query
           description: Page number of table
@@ -186,6 +168,10 @@ paths:
             type: integer
             format: int32
             default: 500
+        - $ref: "#/components/parameters/countries_specific_extracted"
+        - $ref: "#/components/parameters/countries_union_extracted"
+        - $ref: "#/components/parameters/countries_region_extracted"
+        - $ref: "#/components/parameters/countries_global_extracted"
         - name: topic
           in: query
           description: Topic to query
@@ -232,7 +218,7 @@ paths:
             type: string
       tags:
         - "ICS data table filtered by parameters matching page and items_per_page"
-      summary: "Paginated ICS table filtered by topic, threshold (both required), and postcode_area (institutions), beneficiary (country) and uao (all optional). If optional parameters are null, they will default to all - parameters are case sensitive."
+      summary: "Read a page of case studies using the dashboard filters."
       responses:
         "200":
           description: "Successfully read and filtered topics by parameters"
@@ -251,40 +237,16 @@ paths:
           schema:
             type: number
             format: float
+        - $ref: "#/components/parameters/countries_specific_extracted"
+        - $ref: "#/components/parameters/countries_union_extracted"
+        - $ref: "#/components/parameters/countries_region_extracted"
+        - $ref: "#/components/parameters/countries_global_extracted"
         - name: topic
           in: query
           description: Topic to query
           required: false
           schema:
             type: string
-        - name: countries_specific_extracted
-          in: query
-          description: Filter countries by countries specified
-          required: true
-          schema:
-            type: boolean
-            default: true
-        - name: countries_union_extracted
-          in: query
-          description: Filter countries by union specified
-          required: true
-          schema:
-            type: boolean
-            default: true
-        - name: countries_region_extracted
-          in: query
-          description: Filter countries by region specified
-          required: true
-          schema:
-            type: boolean
-            default: false
-        - name: countries_global_extracted
-          in: query
-          description: Filter countries by global extent if applicable
-          required: true
-          schema:
-            type: boolean
-            default: false
         - name: postcode_area
           in: query
           description: List of postcode area(s) to query (Defaults to All if null)

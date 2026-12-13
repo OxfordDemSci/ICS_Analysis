@@ -1,8 +1,10 @@
+const INIT_PATH = 'init?version=20261213';
+
 export function getInitData(api_url) {
 
     if (api_url.substr(-1) !== '/')
         api_url += '/';
-    const fullUrl = api_url + 'init';
+    const fullUrl = api_url + INIT_PATH;
 
     var result = "";
     $.ajax({
@@ -21,75 +23,34 @@ export function getInitData(api_url) {
     return result;
 }
 
+// Charts, the case study table and downloads must use the same country rules.
+export function filterParams(threshold, topic, postcode_area, beneficiary, uoa, uoa_name, funder) {
+    const filters = {threshold, topic, postcode_area, beneficiary, uoa: uoa === "All" ? null : uoa, uoa_name, funder};
+    for (const key of Object.keys(filters)) {
+        if (filters[key] == null || filters[key] === "") delete filters[key];
+    }
+    for (const input of document.querySelectorAll('#beneficiaryOptions input')) {
+        filters[input.name] = input.checked;
+    }
+    return filters;
+}
+
 export function get_ics_data(api_url,
-        threshold,
-        topic,
-        postcode_area,
-        beneficiary,
-        uoa,
-        uoa_name,
-        funder,
-        table_page,
-        items_per_page) {
+                             threshold,
+                             topic,
+                             postcode_area,
+                             beneficiary,
+                             uoa,
+                             uoa_name,
+                             funder,
+                             table_page,
+                             items_per_page) {
 
     if (api_url.substr(-1) !== '/')
         api_url += '/';
-    const fullUrl = api_url + 'init';
-
-    //const uoa_par = (uoa === "All") ? null : uoa;
-
-    var blCountries_specific = true;
-    var elementCountries_specific = document.getElementById('chCountries_specific_extracted');
-    if (typeof (elementCountries_specific) !== 'undefined' && elementCountries_specific !== null)
-    {
-        blCountries_specific = $("#chCountries_specific_extracted").is(":checked");
-    }
-
-    var blCountries_union = true;
-    var elementCountries_union = document.getElementById('chCountries_union_extracted');
-    if (typeof (elementCountries_union) !== 'undefined' && elementCountries_union !== null)
-    {
-        blCountries_union = $("#chCountries_union_extracted").is(":checked");
-    }
-
-    var blCountries_region = true;
-    var elementCountries_region = document.getElementById('chCountries_region_extracted');
-    if (typeof (elementCountries_region) !== 'undefined' && elementCountries_region !== null)
-    {
-        blCountries_region = $("#chCountries_region_extracted").is(":checked");
-    }
-
-    var blCountries_global = true;
-    var elementCountries_global = document.getElementById('chCountries_global_extracted');
-    if (typeof (elementCountries_global) !== 'undefined' && elementCountries_global !== null)
-    {
-        blCountries_global = $("#chCountries_global_extracted").is(":checked");
-    }
-
-
-    let data = {};
-    data = {
-        threshold: threshold,
-        countries_specific_extracted: blCountries_specific,
-        countries_union_extracted: blCountries_union,
-        countries_region_extracted: blCountries_region,
-        countries_global_extracted: blCountries_global,
-        topic: topic,
-        postcode_area: postcode_area,
-        beneficiary: beneficiary,
-        uoa: (uoa === "All") ? null : uoa,
-        uoa_name: uoa_name,
-        funder: funder,
-        table_page: table_page,
-        items_per_page: items_per_page
-    };
-
-    $.each(data, function (key, value) {
-        if (value === "" || value === null) {
-            delete data[key];
-        }
-    });
-
+    const data = filterParams(threshold, topic, postcode_area, beneficiary, uoa, uoa_name, funder);
+    if (table_page != null) data.table_page = table_page;
+    if (items_per_page != null) data.items_per_page = items_per_page;
 
     return new Promise((resolve, reject) => {
         $.ajax({
@@ -115,7 +76,7 @@ export function getInitData2(api_url) {
 
     if (api_url.substr(-1) !== '/')
         api_url += '/';
-    const fullUrl = api_url + 'init';
+    const fullUrl = api_url + INIT_PATH;
 
     return new Promise((resolve, reject) => {
         $.ajax({

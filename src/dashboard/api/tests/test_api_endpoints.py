@@ -48,6 +48,7 @@ def test_ics_data(session, app):
                 "uoa_counts",
                 "institution_counts",
                 "ics_table",
+                "table_pagination_meta",
             ]
         )
 

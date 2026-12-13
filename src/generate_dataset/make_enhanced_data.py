@@ -13,6 +13,7 @@ from textblob import TextBlob
 from textstat import textstat
 from markdown import markdown
 from bs4 import BeautifulSoup
+from beneficiary_countries import assign_beneficiaries
 from get_openalex_data import get_openalex_data
 from get_dimensions_data import get_dimensions_data, make_paper_level
 
@@ -658,55 +659,6 @@ def get_paths(data_path):
             final_path, topic_path, dim_path, openalex_path)
 
 
-def make_region_country_list(regions, country_groups):
-    """
-    Returns countries from region(s) provided
-
-    Args:
-        regions (str): Semicolon separated string of region names
-        country_groups(pandas dataframe): Lookup table mapping region names to lists of country ISO-3 codes
-
-    Returns:
-        str: Semicolon-separated string of country ISO-3 codes
-    """
-
-    result = float('NaN')
-    if isinstance(regions, str):
-        region_list = regions.split('; ')
-        i_country_groups = country_groups['Union/region'].isin(region_list)
-        country_list = list(set(country_groups[i_country_groups]['ISO3 codes']))
-        result = '; '.join(sorted(country_list))
-    return(result)
-
-
-def clean_country_strings(countries):
-    """
-    Clean semicolon-separated string of country iso-3 codes by sorting, removing duplicates, and dopping nan
-
-    Args:
-         countries (str): semicolon-separated string of country iso-3 codes
-
-    Returns:
-        str: cleaned semicolon-separted string of country iso-3 codes
-    """
-
-    result = float('NaN')
-    if isinstance(countries, str):
-        countries_list = list(sorted(set(countries.split('; '))))
-        countries_list = [x for x in countries_list if 'nan' not in x]
-        result = '; '.join(countries_list).strip('; ')
-    return(result)
-
-
-def drop_global(regions):
-    result = float('NaN')
-    if isinstance(regions, str):
-        region_list = regions.split('; ')
-        region_list = [x for x in region_list if x != 'global']
-        result = '; '.join(region_list)
-    return(result)
-
-
 def make_countries_file(manual_path):
     """
     Creates a DataFrame with countries data from an Excel file.
@@ -741,47 +693,20 @@ def make_countries_file(manual_path):
                 'suggested_Countries[region]_change']:
         df[var] = df[var].str.strip()
 
-    # regions and global
+    # regions
     df['region_extracted'] = np.where(df['suggested_region_change'].isnull(),
                                       df['region'],
                                       df['suggested_region_change'])
-
-    df['global_extracted'] = df['region_extracted'].apply(lambda x: True if 'global' in str(x) else False)
-
-    df['region_extracted'] = df['region_extracted'].apply(drop_global)
-
-    df['countries_region_extracted'] = \
-        [make_region_country_list(regions=x, country_groups=country_groups) for x in list(df['region_extracted'])]
-
-    df.loc[df['global_extracted'] == True, 'countries_global_extracted'] = \
-        country_groups.loc[country_groups['Union/region'] == 'global', 'ISO3 codes'][0]
-
-
     # unions
     df['union_extracted'] = np.where(df['suggested_union_change'].isnull(),
                                      df['union'],
                                      df['suggested_union_change'])
-    df['countries_union_extracted'] = \
-        [make_region_country_list(regions=x, country_groups=country_groups) for x in list(df['union_extracted'])]
-
     # named countries
     df['countries_specific_extracted'] = np.where(df['suggested_Countries[alpha-3]_change'].isnull(),
                                          df['Countries[alpha-3]'],
                                          df['suggested_Countries[alpha-3]_change'])
 
-    # combine all countries
-    cols_to_combine = ['countries_specific_extracted', 'countries_union_extracted', 'countries_region_extracted',
-                       'countries_global_extracted']
-    df['countries_extracted'] = df[cols_to_combine].apply(lambda row: '; '.join(row.values.astype('str')), axis=1)
-
-    # clean country columns
-    df['countries_extracted'] = df['countries_extracted'].apply(clean_country_strings)
-    df['countries_specific_extracted'] = df['countries_specific_extracted'].apply(clean_country_strings)
-    df['countries_union_extracted'] = df['countries_union_extracted'].apply(clean_country_strings)
-    df['countries_region_extracted'] = df['countries_region_extracted'].apply(clean_country_strings)
-    df['countries_global_extracted'] = df['countries_global_extracted'].apply(clean_country_strings)
-
-    # df = df[df['countries_extracted'].notnull()]
+    assign_beneficiaries(df, country_groups)
     df = df.dropna(subset=['countries_extracted', 'union_extracted', 'region_extracted'], how='all')
     return df[['REF impact case study identifier',
                'countries_specific_extracted',
@@ -809,7 +734,9 @@ def load_country(df, manual_path):
     """
     print('Loading clean country data')
     country = make_countries_file(manual_path)
-    return pd.merge(df, country, how='left', on='REF impact case study identifier')
+    merged = pd.merge(df, country, how='left', on='REF impact case study identifier', validate='m:1')
+    merged['global_extracted'] = merged['global_extracted'].eq(True)
+    return merged
 
 
 def make_funder_file(manual_path):
@@ -906,6 +833,34 @@ def load_dept_vars(df, edit_path):
     return pd.merge(df, dept_vars, how='left', left_on=['inst_id', 'uoa_id'], right_on=['inst_id', 'uoa_id']).drop('uoa_id', axis=1)
 
 
+def validate_topic_lookup(topic_lookup, manual_path):
+    """Verify topic names and themes by ID before attaching labels to cases."""
+    topics = pd.read_csv(manual_path.parent / 'dashboard' / 'topics.csv')
+    topics = topics.set_index('topic_id', verify_integrity=True).sort_index()
+    themes = pd.read_csv(manual_path / 'topic_lookup' / 'grand_impact_themes.csv')
+    themes = themes.set_index('Grand Theme Number', verify_integrity=True)
+    actual = topic_lookup.set_index('topic_id', verify_integrity=True).sort_index()
+    if actual.index.hasnans or not actual.index.equals(topics.index):
+        raise ValueError("Topic lookup and dashboard must cover the same topic IDs")
+
+    comparisons = [
+        ('topic_name', topics['topic_name_long']),
+        ('topic_name_short', topics['topic_name']),
+        ('cluster_id', topics['group_id']),
+        ('cluster_name_short', topics['topic_group']),
+        ('cluster_name_short', topics['group_id'].map(themes['Grand Theme Name Short'])),
+        ('cluster_name', topics['group_id'].map(themes['Grand Theme Name'])),
+    ]
+    bad_ids = set()
+    for field, reference in comparisons:
+        observed = actual[field].astype('string').str.strip()
+        expected = reference.astype('string').str.strip()
+        valid = observed.eq(expected) & expected.ne('')
+        bad_ids.update(actual.index[~valid.fillna(False)])
+    if bad_ids:
+        raise ValueError(f"Topic names or themes disagree for topic IDs {sorted(bad_ids)}")
+
+
 @log_row_count
 def load_topic_data(df, manual_path, topic_path):
     """
@@ -968,6 +923,7 @@ def load_topic_data(df, manual_path, topic_path):
         print("WARNING: Not including topic lookup data.")
         return df
 
+    validate_topic_lookup(topic_lookup, manual_path)
     topic_lookup = topic_lookup.rename({'description': 'topic_description', 'narrative': 'topic_narrative'}, axis=1)
 
     try:
@@ -1221,7 +1177,6 @@ if __name__ == "__main__":
         get_all_results(raw_path)
     if not (raw_path / 'raw_ref_outputs_data.xlsx').exists():
         get_output_data(raw_path)
-
 
     clean_dep_level(raw_path, edit_path)
     df = clean_ics_level(raw_path, edit_path)

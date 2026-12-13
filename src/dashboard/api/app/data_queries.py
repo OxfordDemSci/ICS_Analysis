@@ -3,6 +3,7 @@ import csv
 import json
 import math
 from collections import defaultdict
+from dataclasses import asdict
 from io import StringIO
 from typing import Any, DefaultDict, Dict, List, Sequence
 
@@ -10,10 +11,11 @@ from flask import make_response
 from flask.wrappers import Response
 from shapely import to_geojson  # type: ignore
 from shapely.wkt import loads  # type: ignore
-from sqlalchemy import text
+from sqlalchemy import bindparam, text
 from sqlalchemy.sql.elements import TextClause
 
 from app import TOPICS_BOOL_MAP, db
+from app.data_types import CountryFilters
 from app.models import ICS, TopicGroups, WebsiteText
 
 
@@ -110,16 +112,11 @@ def get_pdf_data(
     return pdf_data
 
 
-def get_ics_table(
-        ics_ids: list,
-        page: int,
-        limit: int,
-        country: str | None = None
-        ) -> tuple:
+def get_ics_table(ics_ids: list, page: int, limit: int) -> tuple:
     rows = (
         db.session.query(ICS)  # type: ignore
         .filter(ICS.ics_id.in_(ics_ids))
-        .order_by(ICS.ics_id)
+        .order_by(ICS.id)
         .paginate(page=page, per_page=limit)
     )
     ics_table = []
@@ -141,10 +138,6 @@ def get_ics_table(
 
 def download_ics_table(
     threshold: float,
-    countries_specific_extracted: bool,
-    countries_union_extracted: bool,
-    countries_region_extracted: bool,
-    countries_global_extracted: bool,
     topic: str | None = None,
     postcode: list | None = None,
     country: str | None = None,
@@ -153,20 +146,12 @@ def download_ics_table(
     uoa_name: str | None = None,
     funder: str | None = None,
     limit: int | None = None,
+    *,
+    country_filters: CountryFilters = CountryFilters(),
 ) -> Response:
     ics_ids = get_ics_ids(
-        threshold,
-        countries_specific_extracted,
-        countries_union_extracted,
-        countries_region_extracted,
-        countries_global_extracted,
-        topic,
-        postcode,
-        country,
-        uk_region,
-        uoa,
-        uoa_name,
-        funder
+        threshold, topic, postcode, country, uk_region, uoa, uoa_name, funder,
+        country_filters=country_filters,
     )
     rows = db.session.query(ICS).filter(ICS.ics_id.in_(ics_ids)).all()
     csv_data = StringIO()
@@ -209,35 +194,34 @@ def get_funders_counts(ics_ids: list | None = None) -> List[Dict[str, str]]:
     return funders
 
 
+# The map and the selected-country query must use exactly the same criteria.
+COUNTRY_MATCH = """
+    ((:countries_specific_extracted AND c.countries_specific_extracted)
+     OR (:countries_union_extracted AND c.countries_union_extracted)
+     OR (:countries_region_extracted AND c.countries_region_extracted)
+     OR (:countries_global_extracted AND c.countries_global_extracted))
+"""
+
+
 def get_countries_counts(
-        ics_ids: list,
-        countries_specific_extracted: bool,
-        countries_union_extracted: bool,
-        countries_region_extracted: bool,
-        countries_global_extracted: bool
-        ) -> List[Dict[str, str]]:
-    sql = text(
-        """
-        SELECT c.country AS country, COUNT(*) AS country_count
+    ics_ids: list | None = None, *, country_filters: CountryFilters = CountryFilters()
+) -> List[Dict[str, str]]:
+    if ics_ids is not None and not ics_ids:
+        return []
+    statement = f"""
+        SELECT c.country AS country, COUNT(DISTINCT c.ics_table_id) AS country_count
         FROM countries c
         JOIN ics i ON c.ics_table_id = i.id
-        WHERE i.ics_id = ANY(:ics_ids)
-        AND (
-            (:countries_specific_extracted IS TRUE AND c.countries_specific_extracted IS TRUE)
-            OR (:countries_union_extracted IS TRUE AND c.countries_union_extracted IS TRUE)
-            OR (:countries_region_extracted IS TRUE AND c.countries_region_extracted IS TRUE)
-            OR (:countries_global_extracted IS TRUE AND c.countries_global_extracted IS TRUE))
-        GROUP BY c.country
-        ORDER BY country_count DESC
+        WHERE c.country IS NOT NULL AND {COUNTRY_MATCH}
     """
-    )
-    query = db.session.execute(sql, {
-        "ics_ids": ics_ids,
-        "countries_specific_extracted": countries_specific_extracted,
-        "countries_union_extracted": countries_union_extracted,
-        "countries_region_extracted": countries_region_extracted,
-        "countries_global_extracted": countries_global_extracted,
-        })
+    params = asdict(country_filters)
+    if ics_ids is not None:
+        statement += " AND i.ics_id IN :ics_ids"
+        params["ics_ids"] = ics_ids
+    sql = text(statement + " GROUP BY c.country ORDER BY country_count DESC")
+    if ics_ids is not None:
+        sql = sql.bindparams(bindparam("ics_ids", expanding=True))
+    query = db.session.execute(sql, params)
     countries = [
         {"country": row.country, "country_count": row.country_count} for row in query
     ]
@@ -399,10 +383,6 @@ def get_available_topics(ics_ids: List[str]):
 
 def query_dashboard_data(
     threshold: float,
-    countries_specific_extracted: bool,
-    countries_union_extracted: bool,
-    countries_region_extracted: bool,
-    countries_global_extracted: bool,
     table_page: int,
     items_per_page: int,
     topic: str | None = None,
@@ -412,48 +392,30 @@ def query_dashboard_data(
     uoa: str | None = None,
     uoa_name: str | None = None,
     funder: str | None = None,
+    *,
+    country_filters: CountryFilters = CountryFilters(),
 ) -> Dict[str, List[Dict[str, str]]]:
     data = {}
     ics_ids = get_ics_ids(
-        threshold,
-        countries_specific_extracted,
-        countries_union_extracted,
-        countries_region_extracted,
-        countries_global_extracted,
-        topic,
-        postcode,
-        beneficiary,
-        uk_region,
-        uoa,
-        uoa_name,
-        funder,
+        threshold, topic, postcode, beneficiary, uk_region, uoa, uoa_name, funder,
+        country_filters=country_filters,
     )
     data["topics_available"] = get_available_topics(ics_ids=ics_ids)
     data["countries_counts"] = get_countries_counts(
-        ics_ids=ics_ids,
-        countries_specific_extracted=countries_specific_extracted,
-        countries_union_extracted=countries_union_extracted,
-        countries_region_extracted=countries_region_extracted,
-        countries_global_extracted=countries_global_extracted)
+        ics_ids=ics_ids, country_filters=country_filters
+    )
     data["uk_region_counts"] = get_regions_counts(ics_ids=ics_ids)
     data["funders_counts"] = get_funders_counts(ics_ids=ics_ids)
     data["uoa_counts"] = get_uoa_counts(ics_ids=ics_ids)
     data["institution_counts"] = get_institution_counts(ics_ids=ics_ids)
     data["ics_table"], data["table_pagination_meta"] = get_ics_table(
-        ics_ids=ics_ids,
-        page=table_page,
-        limit=items_per_page,
-        country=beneficiary
+        ics_ids=ics_ids, page=table_page, limit=items_per_page
     )
     return data
 
 
 def get_paginated_table(
     threshold: float,
-    countries_specific_extracted: bool,
-    countries_union_extracted: bool,
-    countries_region_extracted: bool,
-    countries_global_extracted: bool,
     table_page: int,
     items_per_page: int,
     topic: str | None = None,
@@ -463,37 +425,22 @@ def get_paginated_table(
     uoa: str | None = None,
     uoa_name: str | None = None,
     funder: str | None = None,
+    *,
+    country_filters: CountryFilters = CountryFilters(),
 ) -> Dict[str, List[Dict[str, str]]]:
     data = {}
     ics_ids = get_ics_ids(
-        threshold,
-        countries_specific_extracted,
-        countries_union_extracted,
-        countries_region_extracted,
-        countries_global_extracted,
-        topic,
-        postcode,
-        beneficiary,
-        uk_region,
-        uoa,
-        uoa_name,
-        funder
+        threshold, topic, postcode, beneficiary, uk_region, uoa, uoa_name, funder,
+        country_filters=country_filters,
     )
     data["ics_table"], data["table_pagination_meta"] = get_ics_table(
-        ics_ids=ics_ids,
-        page=table_page,
-        limit=items_per_page,
-        country=beneficiary
+        ics_ids=ics_ids, page=table_page, limit=items_per_page
     )
     return data
 
 
 def get_ics_ids(
     threshold: float,
-    countries_specific_extracted: bool,
-    countries_union_extracted: bool,
-    countries_region_extracted: bool,
-    countries_global_extracted: bool,
     topic: str | None = None,
     postcode: list | None = None,
     beneficiary: str | None = None,
@@ -501,21 +448,12 @@ def get_ics_ids(
     uoa: str | None = None,
     uoa_name: str | None = None,
     funder: str | None = None,
+    *,
+    country_filters: CountryFilters = CountryFilters(),
 ) -> List[str]:
-    sql = get_ics_sql(
-        topic,
-        postcode,
-        beneficiary,
-        uk_region,
-        uoa,
-        uoa_name,
-        funder)
+    sql = get_ics_sql(topic, postcode, beneficiary, uk_region, uoa, uoa_name, funder)
     argument_names = [
         "threshold",
-        "countries_specific_extracted",
-        "countries_union_extracted",
-        "countries_region_extracted",
-        "countries_global_extracted",
         "topic",
         "postcode",
         "beneficiary",
@@ -526,10 +464,6 @@ def get_ics_ids(
     ]
     arguments = [
         threshold,
-        countries_specific_extracted,
-        countries_union_extracted,
-        countries_region_extracted,
-        countries_global_extracted,
         topic,
         tuple(postcode) if postcode is not None else None,
         beneficiary,
@@ -543,6 +477,8 @@ def get_ics_ids(
         for arg_name, arg_val in zip(argument_names, arguments)
         if arg_val is not None
     }
+    if beneficiary is not None:
+        params.update(asdict(country_filters))
     query: Any = db.session.execute(sql, params)
     ics_ids = [row.ics_id for row in query]
     return ics_ids
@@ -572,14 +508,7 @@ def get_ics_sql(
     if postcode is not None:
         sql_str += " AND i.postcode in :postcode"
     if beneficiary is not None:
-        sql_str += """
-             AND (
-            (:countries_specific_extracted IS TRUE AND c.countries_specific_extracted IS TRUE)
-            OR (:countries_union_extracted IS TRUE AND c.countries_union_extracted IS TRUE)
-            OR (:countries_region_extracted IS TRUE AND c.countries_region_extracted IS TRUE)
-            OR (:countries_global_extracted IS TRUE AND c.countries_global_extracted IS TRUE))
-             AND c.country = :beneficiary
-            """
+        sql_str += f" AND c.country = :beneficiary AND {COUNTRY_MATCH}"
     if uk_region is not None:
         sql_str += " AND r.uk_region_tag_values = :uk_region"
     if uoa is not None:
