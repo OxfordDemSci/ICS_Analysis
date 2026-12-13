@@ -223,20 +223,16 @@ def make_author_level(paper_level):
     return author_level
 
 
-def make_geo_ax(country_count, ax, letter):
+def make_geo_ax(country_count, ax, letter, scheme="natural_breaks"):
     country_list = []
     for index, row in country_count.iterrows():
         countries = row['countries_extracted']
-        if countries is not np.nan:
+        if pd.notna(countries):
             countries = countries.split(';')
             for country in countries:
                 country_list.append(country.strip())
-    country_count = pd.DataFrame(country_list)[0].value_counts()
-    country_count = country_count.sort_values(ascending=False)
-    country_count = country_count.reset_index()
-    country_count = pd.DataFrame(country_count).rename({0: 'Count',
-                                                        'index': 'Country'},
-                                                       axis=1)
+    country_count = (pd.Series(country_list).value_counts()
+                     .rename_axis('Country').reset_index(name='Count'))
     SHAPEFILE_head = 'ne_110'
     SHAPEFILE_base = 'm_admin_0_countries_lakes.shp'
     geo_df = gpd.read_file(os.path.join(os.getcwd(),
@@ -248,8 +244,6 @@ def make_geo_ax(country_count, ax, letter):
                                         SHAPEFILE_head + SHAPEFILE_base))
     geo_df = geo_df[['ADMIN', 'ADM0_A3', 'geometry']]
     geo_df.columns = ['country', 'country_code', 'geometry']
-    country_count = country_count.rename({'Count': 'Country'}, axis=1)
-    country_count = country_count.rename({'count': 'Count'}, axis=1)
     country_count = country_count[country_count['Country'] != 'TWN']
     country_count = country_count[country_count['Country'] != 'ESH']
     geo_df = geo_df.drop(geo_df.loc[geo_df['country'] == 'Antarctica'].index)
@@ -267,7 +261,7 @@ def make_geo_ax(country_count, ax, letter):
                                                                     (255 / 255, 182 / 255, 0 / 255, 0.9)
                                                                     ])
     geo_df.plot(column=col, ax=ax, edgecolor='k', linewidth=0.25,
-                cmap=cmap, scheme="natural_breaks",
+                cmap=cmap, scheme=scheme,
                 k=5, legend=True,
                 legend_kwds={"loc": "lower left",
                              "frameon": True,
@@ -294,7 +288,7 @@ def make_geo_ax(country_count, ax, letter):
     return ax
 
 
-def make_wc_ax(paper_level, ax, letter):
+def make_wc_ax(paper_level, ax, letter, random_state=None):
     from wordcloud import WordCloud, STOPWORDS, ImageColorGenerator
     mask = np.array(Image.open(os.path.join(os.getcwd(), '..',
                                             '..', 'assets',
@@ -328,7 +322,7 @@ def make_wc_ax(paper_level, ax, letter):
                 else:
                     concept_holder.at[concept, 'score'] = float(score)
     concept_dict = concept_holder.to_dict()['score']
-    wc = WordCloud(collocations=True,
+    wc = WordCloud(collocations=True, random_state=random_state,
                    mask=mask, max_words=1000,
                    stopwords=stopwords,
                    normalize_plurals=True,
@@ -357,7 +351,7 @@ def make_inter_ax(df_for, ax, letter):
                              fontsize_title=20,
                              node_colors=['#E89818'], colorbar_size=0.75,
                              #colorbar_pos=(.4, 0.5),
-                             ax=ax,
+                             ax=ax, show=False,
                              fontsize_names=14, fontsize_colorbar=13)
     ax.set_xticks([])
     ax.set_xticklabels([])
@@ -460,7 +454,7 @@ def make_funder_df(df):
     funder_list = []
     for index, row in df.iterrows():
         funders = row['funders_extracted']
-        if funders is not np.nan:
+        if pd.notna(funders):
             funders = re.sub(pattern, '', funders)
             funders = funders.split(';')
             for funder in funders:
@@ -500,14 +494,14 @@ def make_and_clean_for(paper_level):
     for_set = set()
     for index, row in paper_level.iterrows():
         paper_fors = row['category_for']
-        if paper_fors is not np.nan:
+        if pd.notna(paper_fors):
             first_level = paper_fors.split('second_level')[0]
             for_set = for_set.union(set(re.findall(r"'name': '(.*?)'", first_level)))
     df_for = pd.DataFrame(0, columns=list(for_set), index=list(for_set))
     for_list = []
     for index, row in paper_level.iterrows():
         paper_fors = row['category_for']
-        if paper_fors is not np.nan:
+        if pd.notna(paper_fors):
             first_level = paper_fors.split('second_level')[0]
             for_set_row = set(re.findall(r"'name': '(.*?)'", first_level))
             for_set = for_set.union(for_set_row)
@@ -533,8 +527,6 @@ def make_and_clean_for(paper_level):
     df_for = df_for.rename({'Physical Sciences': 'Physics'}, axis=1)
     df_for = df_for.rename({'Chemical Sciences': 'Chem'}, axis=0)
     df_for = df_for.rename({'Chemical Sciences': 'Chem'}, axis=1)
-    df_for = df_for.rename({'Economics': 'Econ'}, axis=1)
-    df_for = df_for.rename({'Economics': 'Econ'}, axis=1)
     df_for = df_for.rename({'Biomedical and Clinical Sciences': 'Biomedical'}, axis=0)
     df_for = df_for.rename({'Biomedical and Clinical Sciences': 'Biomedical'}, axis=1)
     df_for = df_for.rename({'Agricultural, Veterinary and Food Sciences': 'Agriculture'}, axis=0)
