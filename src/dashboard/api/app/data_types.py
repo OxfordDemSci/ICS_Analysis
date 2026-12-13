@@ -8,6 +8,16 @@ from app import db
 from app.models import ICS, UOA, Countries, Funder, Topics, UKRegions
 
 
+@dataclass(frozen=True)
+class CountryFilters:
+    """Existing API clients include all kinds of beneficiary by default."""
+
+    countries_specific_extracted: bool = True
+    countries_union_extracted: bool = True
+    countries_region_extracted: bool = True
+    countries_global_extracted: bool = True
+
+
 @dataclass
 class ThresholdType:
     value: float  # type: ignore

@@ -1,5 +1,6 @@
 import ast
 import os
+import sys
 from pathlib import Path
 import shutil
 
@@ -9,19 +10,21 @@ import pandas as pd
 import geopandas as gpd
 from dotenv import load_dotenv
 
-from csv_to_db_field_name_lookups import COLUMN_CONVERSION_MAP_FROM_CSV, GLOBAL_ISOS, EU_COUNTRIES
+ROOT = Path(__file__).resolve().parents[4] if "__file__" in globals() else Path.cwd()
+sys.path.insert(0, str(ROOT / "src/generate_dataset"))
+if "__file__" not in globals():
+    sys.path.insert(0, str(ROOT / "src/dashboard/api/scripts"))
 
-# define "basedir" environment variable in ./.env file
-load_dotenv()
+from csv_to_db_field_name_lookups import COLUMN_CONVERSION_MAP_FROM_CSV
+from beneficiary_countries import COUNTRY_COLUMNS, assign_beneficiaries, split_values
 
-
-BASE_APP = Path(os.getenv("basedir")).joinpath("src", "dashboard", "api", "app", "data")
-BASE = Path(os.getenv("basedir")).resolve()
+load_dotenv(ROOT / ".env")
+BASE = Path(os.getenv("basedir", ROOT)).resolve()
+BASE_APP = BASE / "src/dashboard/api/app/data"
 ENRICHED_ICS_TABLE = BASE.joinpath("data/final/enhanced_ref_data.zip")
 if not ENRICHED_ICS_TABLE.exists():
     raise FileNotFoundError(
-        f"{str(ENRICHED_ICS_TABLE)} is not in place. This file is not held in github and needs to be in \
-            {str(ENRICHED_ICS_TABLE.parent)}"
+        f"Fetch {ENRICHED_ICS_TABLE} with Git LFS before preparing the dashboard."
     )
 OUTPUT_ICS_TABLE = BASE_APP.joinpath("db-data/ICS_DATABASE_TABLE.csv")
 
@@ -60,7 +63,10 @@ def strip_uoa(row):
 
 
 def make_ics_table():
-    ics_df = pd.read_csv(ENRICHED_ICS_TABLE)
+    ics_df = pd.read_csv(ENRICHED_ICS_TABLE, low_memory=False)
+    groups = pd.read_excel(BASE / "data/manual/funder_countries/funders_countries_lookup.xlsx",
+                           sheet_name="country_groups")
+    assign_beneficiaries(ics_df, groups)
     ics_df = ics_df.rename(columns=COLUMN_CONVERSION_MAP_FROM_CSV)
     ics_df["id"] = ics_df.index.copy().astype(int)
     ics_df["uoa"] = ics_df.apply(strip_uoa, axis=1)
@@ -102,39 +108,19 @@ def make_funders_lookup_table(df_ics: pd.DataFrame) -> None:
     df_lookup.to_csv(FUNDERS_LOOKUP_OUT, index=False)
 
 
-def fix_errors(row):
-    if pd.notna(row.countries_iso3):
-        if "global" in row.countries_iso3:
-            return ", ".join(GLOBAL_ISOS)
-        elif ("europe" in row.countries_iso3) and ("global" not in row.countries_iso3):
-            return ", ".join(EU_COUNTRIES)
-        elif "VUTl" in row.countries_iso3:
-            row.countries_iso3 = row.countries_iso3.replace("VUTl", "VUT")
-            return row.countries_iso3
-        elif "USA SWE" in row.countries_iso3:
-            row.countries_iso3 = row.countries_iso3.replace("USA SWE", "USA, SWE")
-            return row.countries_iso3
-        else:
-            return row.countries_iso3
-    else:
-        return row.countries_iso3
-
-
 def make_countries_lookup_table(df_ics: pd.DataFrame) -> None:
-    df_iso = df_ics[["id", "countries_iso3"]]
-    df_iso = df_iso.copy()
-    df_iso["countries_iso3"] = df_iso["countries_iso3"].str.replace(";", ",").str.replace(":", ",")
-    df_iso["countries_iso3"] = df_iso.apply(fix_errors, axis=1)
-    df_iso.loc[:, "country"] = df_iso.countries_iso3.str.split(",")
-    df_iso = df_iso[["id", "country"]]
-    df_iso = df_iso.explode("country")
-    df_iso = df_iso.rename(columns={"id": "ics_table_id"})
-    df_iso.reset_index(inplace=True)
-    df_iso["id"] = df_iso.index.copy().astype(int)
-    df_iso = df_iso[["id", "ics_table_id", "country"]]
-    df_iso.country = df_iso.country.str.strip()
-    df_iso.country = df_iso.country.replace('', np.nan)
-    df_iso.to_csv(COUNTRIES_LOOKUP_OUT, index=False)
+    """One row per case and country, with a flag for each applicable source."""
+    if df_ics["id"].isna().any() or not df_ics["id"].is_unique:
+        raise ValueError("Each case must have a unique internal ICS table ID")
+    rows = []
+    for case_id, *values in df_ics[["id", *COUNTRY_COLUMNS]].itertuples(index=False, name=None):
+        sources = [set(split_values(value)) for value in values]
+        # Keep one null row for cases without beneficiaries. The dashboard
+        # joins this table even when the user has not filtered by country.
+        for country in sorted(set.union(*sources)) or [None]:
+            rows.append((case_id, country, *(country in source for source in sources)))
+    lookup = pd.DataFrame(rows, columns=["ics_table_id", "country", *COUNTRY_COLUMNS])
+    lookup.to_csv(COUNTRIES_LOOKUP_OUT, index_label="id")
 
 
 def make_uk_region_tag_lookup_table(df_ics: pd.DataFrame) -> list:
@@ -272,12 +258,17 @@ def make_topics_groups_table():
 
 def making_test_data():
     ics = pd.read_csv(BASE_CSVS.joinpath("ICS_DATABASE_TABLE.csv"))
-    ics = ics.sample(frac=1).reset_index(drop=True)
-    ics_ids = ics.ics_id.tolist()[0:99]
-    ids = ics.id.tolist()[0:99]
-    ukprns = ics.ukprn.tolist()[0:99]
-    ics = ics[ics.ics_id.isin(ics_ids)]
-    ics.to_csv(BASE_TEST.joinpath("ICS_DATABASE_TABLE.csv"), index=False)
+    # Keep the existing test cases and order stable across dashboard rebuilds.
+    fixture = BASE_TEST / "ICS_DATABASE_TABLE.csv"
+    if fixture.exists():
+        ics_ids = pd.read_csv(fixture, usecols=["ics_id"]).ics_id.tolist()
+        ics = ics.set_index("ics_id", drop=False).loc[ics_ids]
+    else:
+        ics = ics.sample(n=99, random_state=0)
+        ics_ids = ics.ics_id.tolist()
+    ids = ics.id.tolist()
+    ukprns = ics.ukprn.tolist()
+    ics.to_csv(fixture, index=False)
 
     df_country = pd.read_csv(BASE_CSVS.joinpath("ICS_TO_COUNTRY_LOOKUP_TABLE.csv"))
     df_country = df_country[df_country.ics_table_id.isin(ids)]

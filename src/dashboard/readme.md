@@ -10,6 +10,12 @@ After the app has started and the tables inserted into the database, the fronten
 
 **Before running the app for the first time, tables will need to be generated for the database. See Part 2 below in *Running the API app locally***
 
+## SHAPE dashboard
+
+The report covers 4,000 case studies across 84 topics in ten themes. The [revised figures](../analysis/revisions/README.md) use the same topic assignments. Keep the notice in both the introduction and About text when updating `WEBSITE_TEXT.csv`.
+
+The map initially counts named countries, regions and unions. Settings can also include worldwide impact. A case is counted once per country even if several sources match. The chart, table and CSV endpoints accept the same four Boolean parameters, `countries_specific_extracted`, `countries_region_extracted`, `countries_union_extracted` and `countries_global_extracted`. Omitted parameters default to true for existing API clients. The UK town view is disabled pending [issue 68](https://github.com/OxfordDemSci/ICS_Analysis/issues/68).
+
 ## API and Database
 The API follows [OpenAPI specification](https://www.openapis.org/). The app's routes/endpoints are defined in the `api/app/api-config.yaml`, with an element for each endpoint. The `operationId` in the `yaml` file points to the python functions that process the queries, all defined in `api/app/endpoints.py`. Before querying the data, all of the parameters are validated through `api.app.data_access.validate_params`, with each of the parameters' validation and datatype defined in `api/app/data_types.py`. Once the requests have passed validation, the queries are passed to their corresponding functions in `api/app/data_queries.py` (sometimes via `api/app/data_access.py`) to be queried by the database.\
 PDF reports are generated in `api/app/generage_pdf_report.py`.
@@ -18,8 +24,7 @@ PDF reports are generated in `api/app/generage_pdf_report.py`.
 The API/database can be run independently from the front-end for testing/debugging purposes. Changes made to the app when running it in this way will be reflected in the running app without having to restart it. As data is not persisted in the database container, the following steps will need to be followed to start the app and populate the database.
 1. Start the database container:\
 `cd` to `./api/scripts/postgres_local_dev` and run `docker-compose up -d –-build`
-2. Prepare the tables for the database (this only needs to be done once per table version. If tables change, this will need to be re-run):\
-`cd` back to the api root `./api/` and run `python scripts/reformat_csvs_for_db.py`. This will also create the tables used in the unit tests. For this to work, you will need to have your `enriched_ref_ics_data.csv` table saved to `/ICS_Analysis/data/enriched/` (this ignored by `Git`). This script will make all the tables required for the database, but because of its size, the `ICS_DATABASE_TABLE.csv` will also be ignored by `Git`, but it can be left in its location. 
+2. Fetch `data/final/enhanced_ref_data.zip` with Git LFS. From `src/dashboard/api`, run `python scripts/reformat_csvs_for_db.py`. This uses the released topic assignments and the country groups in `data/manual/funder_countries/funders_countries_lookup.xlsx`. The generated `app/data/db-data/ICS_DATABASE_TABLE.csv` stays local. Rebuild the case and country tables together whenever the beneficiary groups change. The test fixtures keep their existing case IDs.
 3. Insert the tables to the database:\
 From the same directory, run `python scripts/insert_data.py`. This script will create the database schema and insert the tables to the database. This script will fail if the `csv` tables are changed to differ from the database schema. To change the schema, see *Database migrations*
 4. Run the app in debug mode:\
@@ -38,7 +43,7 @@ Run `alembic upgrade head`
 
 ### Unit and end-to-end tests
 Tests have been written to test the application's data queries and the endpoints using `pytest` [https://docs.pytest.org/en/7.4.x/](https://docs.pytest.org/en/7.4.x/). A test application and database are defined in `tests/conftest.py` with tables from `tests/test_data` being automatically inserted into the test database for the tests, which is torn down after the tests.\
-All tests can be run by running `pytest tests --disable-warnings`
+From `src/dashboard/api`, run `python -m pytest tests --disable-warnings`. Set `TEST_DATABASE_URI` to override the default test database. Each run creates and removes its own PostgreSQL schema.
 
 ### Linting
 Following any changes, linting can be run on the code through the following commands from within the `api` folder:\

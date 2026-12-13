@@ -1,25 +1,12 @@
+import { filterParams } from './api.js?version=20261213'
 
-export function GenerateReport(
-        api_uri,
-        name,
-        threshold,
-        topic,
-        postcode_area,
-        beneficiary,
-        uoa,
-        funder) {
-
-    return new Promise((resolve, reject) => {
-        
-        let uoa_prm = (uoa === "All") ? null : uoa;
-        let uri = api_uri + "download_pdf?threshold=" + threshold + "&topic=" + topic + "&postcode_area=" + postcode_area + "&beneficiary=" + beneficiary + "&uoa=" + uoa_prm + "&funder=" + funder;
-        var link = document.createElement("a");
-        link.setAttribute('download', name);
-        link.href = uri;
-        document.body.appendChild(link);
-        link.click();
-        link.remove();
-
-        resolve(link);
-    });
+export async function GenerateReport(api_uri, name, threshold, topic, postcode_area, beneficiary, uoa, uoa_name, funder) {
+    const filters = filterParams(threshold, topic, postcode_area, beneficiary, uoa, uoa_name, funder);
+    const link = document.createElement('a');
+    link.download = name;
+    link.href = api_uri + 'download_pdf?' + $.param(filters, true);
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    return link;
 }

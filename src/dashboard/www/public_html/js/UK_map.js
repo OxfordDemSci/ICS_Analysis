@@ -1,6 +1,6 @@
-import * as _utils from './utils.js?version=2.3'
-import * as _quartile from './quartile.js?version=1'
-import * as _ImageFromRGB from './createImageFromRGBdata.js?version=1'
+import * as _utils from './utils.js?version=20261213'
+import * as _quartile from './quartile.js?version=20261213'
+import * as _ImageFromRGB from './createImageFromRGBdata.js?version=20261213'
 
 function sort_unique(arr) {
   if (arr.length === 0) return arr;
@@ -205,6 +205,10 @@ export function updateUKMap(_map, _layer, geoJson, data, palette_colors) {
    
     _utils.removeSelectedLayer(_map, "institutions");
     
+    if (!Object.keys(data).length) {
+        document.getElementById('legend_UKmap_info').textContent = 'No matching institutions';
+        return;
+    }
     let palette  = getPaletteUKMap(data, palette_colors);
 
     RestyleLayerUKMap(_layer, palette);

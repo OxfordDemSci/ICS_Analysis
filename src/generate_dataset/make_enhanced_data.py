@@ -13,6 +13,7 @@ from textblob import TextBlob
 from textstat import textstat
 from markdown import markdown
 from bs4 import BeautifulSoup
+from beneficiary_countries import assign_beneficiaries
 from get_openalex_data import get_openalex_data
 from get_dimensions_data import get_dimensions_data, make_paper_level
 
@@ -658,46 +659,6 @@ def get_paths(data_path):
             final_path, topic_path, dim_path, openalex_path)
 
 
-def make_region_country_list(regions, country_groups):
-    """
-    Returns countries from region(s) provided
-
-    Args:
-        regions (str): Semicolon separated string of region names
-        country_groups(pandas dataframe): Lookup table mapping region names to lists of country ISO-3 codes
-
-    Returns:
-        str: Semicolon-separated string of country ISO-3 codes
-    """
-
-    result = float('NaN')
-    if isinstance(regions, str):
-        region_list = regions.split('; ')
-        i_country_groups = country_groups['Union/region'].isin(region_list)
-        country_list = list(set(country_groups[i_country_groups]['ISO3 codes']))
-        result = '; '.join(sorted(country_list))
-    return(result)
-
-
-def clean_country_strings(countries):
-    """
-    Clean semicolon-separated string of country iso-3 codes by sorting, removing duplicates, and dopping nan
-
-    Args:
-         countries (str): semicolon-separated string of country iso-3 codes
-
-    Returns:
-        str: cleaned semicolon-separted string of country iso-3 codes
-    """
-
-    result = float('NaN')
-    if isinstance(countries, str):
-        countries_list = list(sorted(set(countries.split('; '))))
-        countries_list = [x for x in countries_list if 'nan' not in x]
-        result = '; '.join(countries_list)
-    return(result)
-
-
 def make_countries_file(manual_path):
     """
     Creates a DataFrame with countries data from an Excel file.
@@ -736,32 +697,16 @@ def make_countries_file(manual_path):
     df['region_extracted'] = np.where(df['suggested_region_change'].isnull(),
                                       df['region'],
                                       df['suggested_region_change'])
-    df['countries_region_extracted'] = \
-        [make_region_country_list(regions=x, country_groups=country_groups) for x in list(df['region_extracted'])]
-
     # unions
     df['union_extracted'] = np.where(df['suggested_union_change'].isnull(),
                                      df['union'],
                                      df['suggested_union_change'])
-    df['countries_union_extracted'] = \
-        [make_region_country_list(regions=x, country_groups=country_groups) for x in list(df['union_extracted'])]
-
     # named countries
     df['countries_specific_extracted'] = np.where(df['suggested_Countries[alpha-3]_change'].isnull(),
                                          df['Countries[alpha-3]'],
                                          df['suggested_Countries[alpha-3]_change'])
 
-    # combine all countries
-    cols_to_combine = ['countries_specific_extracted', 'countries_union_extracted', 'countries_region_extracted']
-    df['countries_extracted'] = df[cols_to_combine].apply(lambda row: '; '.join(row.values.astype('str')), axis=1)
-
-    # clean country columns
-    df['countries_extracted'] = df['countries_extracted'].apply(clean_country_strings)
-    df['countries_specific_extracted'] = df['countries_specific_extracted'].apply(clean_country_strings)
-    df['countries_union_extracted'] = df['countries_union_extracted'].apply(clean_country_strings)
-    df['countries_region_extracted'] = df['countries_region_extracted'].apply(clean_country_strings)
-
-    # df = df[df['countries_extracted'].notnull()]
+    assign_beneficiaries(df, country_groups)
     df = df.dropna(subset=['countries_extracted', 'union_extracted', 'region_extracted'], how='all')
     return df[['REF impact case study identifier',
                'countries_specific_extracted',
@@ -769,6 +714,8 @@ def make_countries_file(manual_path):
                'countries_region_extracted',
                'union_extracted',
                'countries_union_extracted',
+               'global_extracted',
+               'countries_global_extracted',
                'countries_extracted']]
 
 
@@ -787,7 +734,9 @@ def load_country(df, manual_path):
     """
     print('Loading clean country data')
     country = make_countries_file(manual_path)
-    return pd.merge(df, country, how='left', on='REF impact case study identifier')
+    merged = pd.merge(df, country, how='left', on='REF impact case study identifier', validate='m:1')
+    merged['global_extracted'] = merged['global_extracted'].eq(True)
+    return merged
 
 
 def make_funder_file(manual_path):

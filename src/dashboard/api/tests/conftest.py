@@ -1,67 +1,59 @@
+import os
 from pathlib import Path
+from uuid import uuid4
 
 import pytest
 import sqlalchemy as sa
 from flask import Flask
 
-from alembic import command
-from alembic.config import Config
 from app import create_app
 from app import db as _db
+from app.config import TestingConfig
 
 from .make_test_data import insert_test_data
 
 ALEMBIC = Path(__file__).resolve().parent.parent.joinpath("alembic.ini").resolve()
 
 
-@pytest.fixture
-def exist():
-    return ALEMBIC
-
-
 @pytest.fixture(scope="session")
 def app():
-    app = create_app("testing")
-    with app.app_context():
-        yield app
+    # Use a private PostgreSQL schema for both migrations and endpoint calls.
+    # This keeps test fixtures and cleanup away from other tables in the DB.
+    url = sa.engine.make_url(os.getenv("TEST_DATABASE_URI", TestingConfig.TEST_DATABASE_URI))
+    schema = f"ics_test_{uuid4().hex}"
+    admin = sa.create_engine(url)
+    with admin.begin() as conn:
+        conn.execute(sa.schema.CreateSchema(schema))
+    try:
+        test_url = url.update_query_dict({"options": f"-csearch_path={schema}"})
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(TestingConfig, "SQLALCHEMY_DATABASE_URI", test_url)
+            application = create_app("testing")
+            with application.app_context():
+                yield application
+                _db.session.remove()
+                _db.engine.dispose()
+    finally:
+        with admin.begin() as conn:
+            conn.execute(sa.schema.DropSchema(schema, cascade=True))
+        admin.dispose()
 
 
 @pytest.fixture(scope="session")
-def db(app: Flask):
-    # Set up the test db and apply alembic migrations
-    alembic_cfg = Config(ALEMBIC)
-    alembic_cfg.set_main_option("sqlalchemy.url", app.config["TEST_DATABASE_URI"])
-    with app.app_context():
-        _db.create_all()
-        command.upgrade(alembic_cfg, "head")
+def database(app: Flask):
+    from alembic import command
+    from alembic.config import Config
 
-        # Insert test data
-        with _db.session.begin_nested():
-            insert_test_data(_db.session)
-
-        yield _db
-        _db.drop_all()
-        _db.engine.dispose()
+    config = Config(str(ALEMBIC))
+    url = _db.engine.url.render_as_string(hide_password=False)
+    config.set_main_option("sqlalchemy.url", url.replace("%", "%%"))
+    command.upgrade(config, "head")
+    # Keep Flask-SQLAlchemy's request-scoped session, including Query.paginate.
+    insert_test_data(_db.session)
+    return _db
 
 
-@pytest.fixture(scope="session")
-def session(app, db):
-    with app.app_context():
-        connection = db.engine.connect()
-        transaction = connection.begin()
-        session_factory = sa.orm.sessionmaker(bind=connection)
-        session = sa.orm.scoped_session(session_factory)
-
-        _db.session = session
-
-        yield session
-
-        transaction.rollback()
-        connection.close()
-        session.remove()
-
-        # Teardown tables
-        meta = sa.MetaData()
-        meta.reflect(bind=db.engine)
-        for table in reversed(meta.sorted_tables):
-            table.drop(bind=db.engine)
+@pytest.fixture
+def session(database):
+    yield database.session
+    database.session.remove()

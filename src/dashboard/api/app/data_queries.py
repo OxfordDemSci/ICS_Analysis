@@ -3,6 +3,7 @@ import csv
 import json
 import math
 from collections import defaultdict
+from dataclasses import asdict
 from io import StringIO
 from typing import Any, DefaultDict, Dict, List, Sequence
 
@@ -10,10 +11,11 @@ from flask import make_response
 from flask.wrappers import Response
 from shapely import to_geojson  # type: ignore
 from shapely.wkt import loads  # type: ignore
-from sqlalchemy import text
+from sqlalchemy import bindparam, text
 from sqlalchemy.sql.elements import TextClause
 
 from app import TOPICS_BOOL_MAP, db
+from app.data_types import CountryFilters
 from app.models import ICS, TopicGroups, WebsiteText
 
 
@@ -144,9 +146,12 @@ def download_ics_table(
     uoa_name: str | None = None,
     funder: str | None = None,
     limit: int | None = None,
+    *,
+    country_filters: CountryFilters = CountryFilters(),
 ) -> Response:
     ics_ids = get_ics_ids(
-        threshold, topic, postcode, country, uk_region, uoa, uoa_name, funder
+        threshold, topic, postcode, country, uk_region, uoa, uoa_name, funder,
+        country_filters=country_filters,
     )
     rows = db.session.query(ICS).filter(ICS.ics_id.in_(ics_ids)).all()
     csv_data = StringIO()
@@ -189,27 +194,34 @@ def get_funders_counts(ics_ids: list | None = None) -> List[Dict[str, str]]:
     return funders
 
 
-def get_countries_counts(ics_ids: list | None = None) -> List[Dict[str, str]]:
-    if ics_ids is None:
-        sql = text(
-            """
-            SELECT countries.country as country, count(*) as country_count from countries countries where not country
-            is NULL GROUP BY countries.country order by country_count desc
-        """
-        )
-        query = db.session.execute(sql)
-    else:
-        sql = text(
-            """
-           SELECT c.country AS country, COUNT(*) AS country_count
-            FROM countries c
-            JOIN ics i ON c.ics_table_id = i.id
-            WHERE i.ics_id = ANY(:ics_ids)
-            GROUP BY c.country
-            ORDER BY country_count DESC
-        """
-        )
-        query = db.session.execute(sql, {"ics_ids": ics_ids})
+# The map and the selected-country query must use exactly the same criteria.
+COUNTRY_MATCH = """
+    ((:countries_specific_extracted AND c.countries_specific_extracted)
+     OR (:countries_union_extracted AND c.countries_union_extracted)
+     OR (:countries_region_extracted AND c.countries_region_extracted)
+     OR (:countries_global_extracted AND c.countries_global_extracted))
+"""
+
+
+def get_countries_counts(
+    ics_ids: list | None = None, *, country_filters: CountryFilters = CountryFilters()
+) -> List[Dict[str, str]]:
+    if ics_ids is not None and not ics_ids:
+        return []
+    statement = f"""
+        SELECT c.country AS country, COUNT(DISTINCT c.ics_table_id) AS country_count
+        FROM countries c
+        JOIN ics i ON c.ics_table_id = i.id
+        WHERE c.country IS NOT NULL AND {COUNTRY_MATCH}
+    """
+    params = asdict(country_filters)
+    if ics_ids is not None:
+        statement += " AND i.ics_id IN :ics_ids"
+        params["ics_ids"] = ics_ids
+    sql = text(statement + " GROUP BY c.country ORDER BY country_count DESC")
+    if ics_ids is not None:
+        sql = sql.bindparams(bindparam("ics_ids", expanding=True))
+    query = db.session.execute(sql, params)
     countries = [
         {"country": row.country, "country_count": row.country_count} for row in query
     ]
@@ -380,13 +392,18 @@ def query_dashboard_data(
     uoa: str | None = None,
     uoa_name: str | None = None,
     funder: str | None = None,
+    *,
+    country_filters: CountryFilters = CountryFilters(),
 ) -> Dict[str, List[Dict[str, str]]]:
     data = {}
     ics_ids = get_ics_ids(
-        threshold, topic, postcode, beneficiary, uk_region, uoa, uoa_name, funder
+        threshold, topic, postcode, beneficiary, uk_region, uoa, uoa_name, funder,
+        country_filters=country_filters,
     )
     data["topics_available"] = get_available_topics(ics_ids=ics_ids)
-    data["countries_counts"] = get_countries_counts(ics_ids=ics_ids)
+    data["countries_counts"] = get_countries_counts(
+        ics_ids=ics_ids, country_filters=country_filters
+    )
     data["uk_region_counts"] = get_regions_counts(ics_ids=ics_ids)
     data["funders_counts"] = get_funders_counts(ics_ids=ics_ids)
     data["uoa_counts"] = get_uoa_counts(ics_ids=ics_ids)
@@ -408,10 +425,13 @@ def get_paginated_table(
     uoa: str | None = None,
     uoa_name: str | None = None,
     funder: str | None = None,
+    *,
+    country_filters: CountryFilters = CountryFilters(),
 ) -> Dict[str, List[Dict[str, str]]]:
     data = {}
     ics_ids = get_ics_ids(
-        threshold, topic, postcode, beneficiary, uk_region, uoa, uoa_name, funder
+        threshold, topic, postcode, beneficiary, uk_region, uoa, uoa_name, funder,
+        country_filters=country_filters,
     )
     data["ics_table"], data["table_pagination_meta"] = get_ics_table(
         ics_ids=ics_ids, page=table_page, limit=items_per_page
@@ -428,6 +448,8 @@ def get_ics_ids(
     uoa: str | None = None,
     uoa_name: str | None = None,
     funder: str | None = None,
+    *,
+    country_filters: CountryFilters = CountryFilters(),
 ) -> List[str]:
     sql = get_ics_sql(topic, postcode, beneficiary, uk_region, uoa, uoa_name, funder)
     argument_names = [
@@ -455,6 +477,8 @@ def get_ics_ids(
         for arg_name, arg_val in zip(argument_names, arguments)
         if arg_val is not None
     }
+    if beneficiary is not None:
+        params.update(asdict(country_filters))
     query: Any = db.session.execute(sql, params)
     ics_ids = [row.ics_id for row in query]
     return ics_ids
@@ -484,7 +508,7 @@ def get_ics_sql(
     if postcode is not None:
         sql_str += " AND i.postcode in :postcode"
     if beneficiary is not None:
-        sql_str += " AND c.country = :beneficiary"
+        sql_str += f" AND c.country = :beneficiary AND {COUNTRY_MATCH}"
     if uk_region is not None:
         sql_str += " AND r.uk_region_tag_values = :uk_region"
     if uoa is not None:

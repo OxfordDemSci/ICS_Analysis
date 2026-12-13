@@ -1,17 +1,17 @@
 var API_URL = "./api/";
 // var API_URL = "http://127.0.0.1:8000/api/";
 
-import * as _api from './api.js?version=2.91'
-import * as _init from './init.js?version=4.95'
-import * as _utils from './utils.js?version=6.95'
-import * as _UOAChart from './uoa_chart.js?version=6.45'
-import * as _funderChart from './funder_chart.js?version=3.5'
-import * as _GlobalImactMap from './global_impact_map.js?version=3.9'
-import * as _UKMap from './UK_map.js?version=6.0'
-import * as _ICSTable_columns from './ICSTable_columns.js?version=5.9'
-import * as _generateReport from './generate_report.js?version=0.8'
-import * as _UKRegionCountsMap from './uk_region_counts_map.js?version=0.21'
-import * as _CountryToPC from './country_to_pc.js?version=0.8' 
+import * as _api from './api.js?version=20261213'
+import * as _init from './init.js?version=20261213'
+import * as _utils from './utils.js?version=20261213'
+import * as _UOAChart from './uoa_chart.js?version=20261213'
+import * as _funderChart from './funder_chart.js?version=20261213'
+import * as _GlobalImactMap from './global_impact_map.js?version=20261213'
+import * as _UKMap from './UK_map.js?version=20261213'
+import * as _ICSTable_columns from './ICSTable_columns.js?version=20261213'
+import * as _generateReport from './generate_report.js?version=20261213'
+import * as _UKRegionCountsMap from './uk_region_counts_map.js?version=20261213'
+import * as _CountryToPC from './country_to_pc.js?version=20261213'
 
 var slc_postcode_area=null;
 var slc_postcode_area_name=null;
@@ -42,20 +42,13 @@ let ICSTable_max_text_length = 40;
 
 let CountryToPC=_CountryToPC.getCountryToPC();
 
-// base map
-var basemaps = {
-        "OpenStreetMaps": L.tileLayer(
-            "https://cartodb-basemaps-b.global.ssl.fastly.net/light_nolabels/{z}/{x}/{y}.png", {
-                attribution: "<a href='http://www.esri.com/'>Esri</a>, HERE, Garmin, (c) OpenStreetMap",
-                minZoom: 1,
-                maxZoom: 11,
-                // noWrap: true,
-                id: "osm.streets"
-            }
-        )
-};
-
-
+// The same local boundaries provide geographic context when filters hide areas.
+function baseLayer(boundaries) {
+    return L.geoJSON(boundaries, {
+        interactive: false,
+        style: {color: '#c5d1d9', weight: 0.6, fillColor: '#f5f7f9', fillOpacity: 1}
+    });
+}
 
 var clusters_UK_region = L.markerClusterGroup({
         iconCreateFunction: function(cluster) {
@@ -95,7 +88,7 @@ var mapGlobalOptions = {
         zoom: 1,
         maxZoom: 11,
         minZoom: 1,
-        layers: [basemaps.OpenStreetMaps]
+        layers: [baseLayer(GlobalBoundary)]
 };
 
 
@@ -169,13 +162,39 @@ legendMapGlobal.onAdd = function (map) {
 };
 legendMapGlobal.addTo(mapGlobal);
 
-mapGlobal.createPane('labels');
-mapGlobal.getPane('labels').style.zIndex = 650;
-mapGlobal.getPane('labels').style.pointerEvents = 'none';
-var cartocdn = L.tileLayer('https://{s}.basemaps.cartocdn.com/light_only_labels/{z}/{x}/{y}.png',{ 
-    pane: 'labels'
-});
-mapGlobal.addLayer(cartocdn);
+// Anchor each name to the largest part of the country, excluding distant islands.
+const countryLabels = L.layerGroup().addTo(mapGlobal);
+const labelAreas = GlobalBoundary.features.map(({geometry, properties}) => {
+    const polygons = geometry.type === 'MultiPolygon' ? geometry.coordinates : [geometry.coordinates];
+    const parts = polygons.map(polygon => {
+        const bounds = L.latLngBounds(L.GeoJSON.coordsToLatLngs(polygon[0], 0));
+        const size = bounds.getEast() - bounds.getWest();
+        const area = size * (bounds.getNorth() - bounds.getSouth());
+        return {bounds, area};
+    });
+    const largest = parts.sort((a, b) => b.area - a.area)[0];
+    return {...largest, name: properties.country};
+}).sort((a, b) => b.area - a.area);
+
+function drawCountryLabels() {
+    countryLabels.clearLayers();
+    const occupied = [];
+    for (const {bounds, name} of labelAreas) {
+        const centre = bounds.getCenter();
+        const size = mapGlobal.project(bounds.getNorthEast()).subtract(mapGlobal.project(bounds.getSouthWest()));
+        const half = L.point(name.length * 3 + 4, 8);
+        if (size.x < half.x * 1.5 || Math.abs(size.y) < 15) continue;
+        const point = mapGlobal.project(centre);
+        const box = L.bounds(point.subtract(half), point.add(half));
+        if (occupied.some(other => other.intersects(box))) continue;
+        occupied.push(box);
+        L.tooltip({direction: 'center', className: 'country-label', permanent: true, opacity: 1})
+            .setLatLng(centre).setContent(name).addTo(countryLabels);
+    }
+}
+
+mapGlobal.on('zoomend', drawCountryLabels);
+drawCountryLabels();
 
 var infoboxMapGlobal = L.control({ position: 'topleft' });
 
@@ -202,18 +221,6 @@ infoboxMapGlobal.remove(mapGlobal);
 //******************************************************************************
 // start setting a UK map 
 
-var basemapsUKmap = {
-        "OpenStreetMaps": L.tileLayer(
-            "https://cartodb-basemaps-b.global.ssl.fastly.net/light_nolabels/{z}/{x}/{y}.png", {
-                attribution: "<a href='http://www.esri.com/'>Esri</a>, HERE, Garmin, (c) OpenStreetMap",
-                minZoom: 1,
-                maxZoom: 11,
-                // noWrap: true,
-                id: "osm.streets"
-            }
-        )
-};
-
 var mapUKOptions = {
         zoomControl: true,
         attributionControl: false,
@@ -221,7 +228,7 @@ var mapUKOptions = {
         zoom: 5,
         maxZoom: 11,
         minZoom: 1,
-        layers: [basemapsUKmap.OpenStreetMaps]
+        layers: [baseLayer(UKPostCodeAreasBoundary)]
 };
 
 
@@ -608,7 +615,7 @@ $( "#ics_table_all_btn" ).on( "click", function() {
                       slc_uoa_name,
                       slc_funder,
                       1,
-                      total_rows_pagination_meta).then(result => {
+                      Math.max(1, total_rows_pagination_meta)).then(result => {
         $('#ics_table_all_modal').modal('show');                  
         _utils.LoadCurrentICSTable(result.ics_table, ICSTable_columns, ICSTable_max_text_length);
      }).then(() => {
@@ -697,41 +704,63 @@ FundersChart.on('click', function(params) {
 
 
 
-$("#numberFundersLimit").change(function(){
-    
-     slc_numberFundersLimit=$('#numberFundersLimit').children("option:selected").val();
-        
-    _utils.progressMenuOn();
-    
-    _api.get_ics_data(API_URL, 
-                      slc_threshold,
-                      slc_topic,
-                      slc_postcode_area,
-                      slc_beneficiary,
-                      slc_uoa,
-                      slc_uoa_name,
-                      slc_funder).then(result => {
-        _utils.updateTopicsMenuAvailable(initialData, result.topics_available);                               
-        _utils.updateLabelsSelectedOptionsBoxs(slc_postcode_area_name, slc_beneficiary, slc_funder, slc_uoa_name);    
-        if (slc_uoa_name === null){
-           _UOAChart.updateUOAChart(result.uoa_counts);
-        }
-        _funderChart.updateFunderChart(result.funders_counts, color_bar_Funder, slc_numberFundersLimit);    
-        if (slc_Impact_Beneficiariest === "Global") {
-            _GlobalImactMap.updateGlobalImactMap(mapGlobal, layerGlobal, GlobalBoundary, result.countries_counts, palette_colors_GlobalMap);
-        } else {
-            _UKRegionCountsMap.updateUKregion_counts_map(mapGlobal, clusters_UK_region, result.uk_region_counts);
-        }
-        _UKMap.updateUKMap(mapUK, layerUK, UKPostCodeAreasBoundary, result.institution_counts, palette_colors_UKMap);
-        total_rows_pagination_meta=result.table_pagination_meta.total_rows;
-        _utils.updateTotalImpactCaseStudies(total_rows_pagination_meta);
-     }).then(() => {
-          _utils.progressMenuOff();
-     }).catch(error => {
-        console.log('In the catch', error);
-     });        
+// Apply all settings together and keep the current topic and other filters.
+const settings = $('#idMdSettings');
+const countryOptions = $('#beneficiaryOptions input');
+const countryWarning = document.getElementById('idAlertBeneficiaryOptions');
+let previousSettings;
+
+function selectedSettings() {
+    return $('#idMdSettings input, #idMdSettings select').map(function () {
+        return this.type === 'checkbox' ? this.checked : this.value;
+    }).get().join(',');
+}
+
+settings.on('show.bs.modal', function () {
+    previousSettings = selectedSettings();
 });
 
+countryOptions.on('change', function () {
+    countryWarning.hidden = countryOptions.is(':checked');
+});
+
+settings.on('hide.bs.modal', function (event) {
+    if (!countryOptions.is(':checked')) {
+        event.preventDefault();
+        countryWarning.hidden = false;
+        countryOptions.first().trigger('focus');
+    }
+});
+
+settings.on('hidden.bs.modal', async function () {
+    if (previousSettings === selectedSettings()) return;
+    if ($('#chCountryLabels').is(':checked')) {
+        mapGlobal.addLayer(countryLabels);
+    } else {
+        mapGlobal.removeLayer(countryLabels);
+    }
+    slc_numberFundersLimit = $('#numberFundersLimit').val();
+    _utils.progressMenuOn();
+    try {
+        const result = await _api.get_ics_data(API_URL, slc_threshold, slc_topic, slc_postcode_area,
+            slc_beneficiary, slc_uoa, slc_uoa_name, slc_funder);
+        infoboxSelectedUKmap.remove(mapUK);
+        _utils.updateTopicsMenuAvailable(initialData, result.topics_available);
+        _utils.updateLabelsSelectedOptionsBoxs(slc_postcode_area_name, slc_beneficiary, slc_funder, slc_uoa_name);
+        if (slc_uoa_name === null) {
+            _UOAChart.updateUOAChart(result.uoa_counts);
+        }
+        _funderChart.updateFunderChart(result.funders_counts, color_bar_Funder, slc_numberFundersLimit);
+        _GlobalImactMap.updateGlobalImactMap(mapGlobal, layerGlobal, GlobalBoundary, result.countries_counts, palette_colors_GlobalMap);
+        _UKMap.updateUKMap(mapUK, layerUK, UKPostCodeAreasBoundary, result.institution_counts, palette_colors_UKMap);
+        total_rows_pagination_meta = result.table_pagination_meta.total_rows;
+        _utils.updateTotalImpactCaseStudies(total_rows_pagination_meta);
+    } catch (error) {
+        console.error('Could not update the dashboard settings', error);
+    } finally {
+        _utils.progressMenuOff();
+    }
+});
 
 //  Threshold option  ****
 //  **********************
@@ -768,14 +797,6 @@ $("#numberFundersLimit").change(function(){
 //     });     
 //});
 
-
-$('#chCountryLabels').change(function () {
-        if ($(this).is(":checked")) {
-            mapGlobal.addLayer(cartocdn);
-        } else {
-            mapGlobal.removeLayer(cartocdn);
-        }
-});
 
 $( "#btnSettings" ).on( "click", function() {
     $('#idMdSettings').modal('show');
@@ -822,7 +843,7 @@ $( "#btnGenerateReport" ).on( "click", function() {
                         _utils.progressMenuOn();
                         _generateReport.GenerateReport(
                                                     API_URL, 
-                                                    "ICS_table.csv",
+                                                    "ICS_report.pdf",
                                                     slc_threshold, 
                                                     slc_topic, 
                                                     slc_postcode_area, 
@@ -933,8 +954,8 @@ $("#Options_of_Impact_Beneficiariest").change(function (e) {
         mapGlobal.addControl(legendMapGlobal);
         slc_beneficiary=null;
         document.getElementById("btn_reset_Beneficiaries").style.visibility = "hidden";
-        if ($("#chCountryLabels").is(":checked") && !mapGlobal.hasLayer(cartocdn)) {
-            mapGlobal.addLayer(cartocdn);
+        if ($("#chCountryLabels").is(":checked") && !mapGlobal.hasLayer(countryLabels)) {
+            mapGlobal.addLayer(countryLabels);
         }
         
     }

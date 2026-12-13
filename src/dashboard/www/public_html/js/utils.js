@@ -1,4 +1,5 @@
-import * as _country_code_lookup from './country_code_lookup.js?version=1.0'
+import { filterParams } from './api.js?version=20261213'
+import * as _country_code_lookup from './country_code_lookup.js?version=20261213'
 
 export function updateTotalImpactCaseStudies(t) {
 
@@ -10,7 +11,7 @@ export function removeSelectedLayer(_map, fname) {
 
     if (_map) {
         _map.eachLayer(function (layer) {
-            if (layer.feature) {
+            if (layer.feature && layer.options.interactive !== false) {
                 let n = layer.feature.properties[fname];
                 if (typeof n === 'undefined' || n === null) {
                     _map.removeLayer(layer);
@@ -20,59 +21,11 @@ export function removeSelectedLayer(_map, fname) {
     }
 }
 
-export function downloadURI(api_uri,
-                            name,
-                            threshold,
-                            topic,
-                            postcode_area,
-                            beneficiary,
-                            uoa,
-                            uoa_name,
-                            funder) {
-                                
-    let uri = api_uri + "download_csv?threshold=" + threshold + "&topic=" + topic + "&beneficiary=" + beneficiary + "&uoa=" + uoa + "&uoa_name=" + uoa_name+ "&funder=" + funder;
-    if (postcode_area !== null) {
-        if (Array.isArray(postcode_area)){
-             for (var i = 0; i < postcode_area.length; i++) {
-                 uri = uri + "&postcode_area=" + postcode_area[i];
-             }
-        }else{
-            uri = uri + "&postcode_area=" + postcode_area;
-        }
-    }
-
-    var link = document.createElement("a");
-    link.setAttribute('download', name);
-    link.href = uri;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-}
-
-export function GenerateReport(api_uri,
-                               name,
-                               threshold,
-                               topic,
-                               postcode_area,
-                               beneficiary,
-                               uoa,
-                               uoa_name,
-                               funder) {
-    let uri = api_uri + "download_pdf?threshold=" + threshold + "&topic=" + topic + "&beneficiary=" + beneficiary + "&uoa=" + uoa + "&uoa_name=" + uoa_name+ "&funder=" + funder;
-
-    if (postcode_area !== null) {
-        if (Array.isArray(postcode_area)){
-             for (var i = 0; i < postcode_area.length; i++) {
-                 uri = uri + "&postcode_area=" + postcode_area[i];
-             }
-        }else{
-            uri = uri + "&postcode_area=" + postcode_area;
-        }
-    }    
-    
-    var link = document.createElement("a");
-    link.setAttribute('download', name);
-    link.href = uri;
+export function downloadURI(api_uri, name, threshold, topic, postcode_area, beneficiary, uoa, uoa_name, funder) {
+    const filters = filterParams(threshold, topic, postcode_area, beneficiary, uoa, uoa_name, funder);
+    const link = document.createElement('a');
+    link.download = name;
+    link.href = api_uri + 'download_csv?' + $.param(filters, true);
     document.body.appendChild(link);
     link.click();
     link.remove();

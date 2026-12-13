@@ -6,6 +6,7 @@ from flask.wrappers import Response
 
 from .data_access import get_data, get_ics_database_topics, get_init, validate_params
 from .data_queries import download_ics_table, get_paginated_table, get_pdf_data
+from .data_types import CountryFilters
 from .generate_pdf_report import pdf_report
 
 BASE = Path(__file__).resolve().parent
@@ -32,6 +33,11 @@ def get_ics_data(
     uoa: str | None = None,
     uoa_name: str | None = None,
     funder: str | None = None,
+    *,
+    countries_specific_extracted: bool = True,
+    countries_union_extracted: bool = True,
+    countries_region_extracted: bool = True,
+    countries_global_extracted: bool = True,
 ) -> Union[Dict[str, List[Dict[str, str]]], Response]:
     try:
         if not (isinstance(table_page, int) or None) or not (
@@ -73,6 +79,12 @@ def get_ics_data(
         uoa,
         uoa_name,
         funder,
+        country_filters=CountryFilters(
+            countries_specific_extracted,
+            countries_union_extracted,
+            countries_region_extracted,
+            countries_global_extracted,
+        ),
     )
     if all(not value for value in data.values()):
         return make_response("", 204)
@@ -90,6 +102,11 @@ def get_ics_table_paginated(
     uoa: str | None = None,
     uoa_name: str | None = None,
     funder: str | None = None,
+    *,
+    countries_specific_extracted: bool = True,
+    countries_union_extracted: bool = True,
+    countries_region_extracted: bool = True,
+    countries_global_extracted: bool = True,
 ) -> Union[Dict[str, List], Response]:
     try:
         if not (isinstance(table_page, int) or None) or not (
@@ -131,6 +148,12 @@ def get_ics_table_paginated(
         uoa,
         uoa_name,
         funder,
+        country_filters=CountryFilters(
+            countries_specific_extracted,
+            countries_union_extracted,
+            countries_region_extracted,
+            countries_global_extracted,
+        ),
     )
     if all(not value for value in data.values()):
         return make_response("", 204)
@@ -146,6 +169,11 @@ def download_ics_as_csv(
     uoa: str | None = None,
     uoa_name: str | None = None,
     funder: str | None = None,
+    *,
+    countries_specific_extracted: bool = True,
+    countries_union_extracted: bool = True,
+    countries_region_extracted: bool = True,
+    countries_global_extracted: bool = True,
 ) -> Response:
     try:
         (
@@ -171,7 +199,13 @@ def download_ics_as_csv(
     except ValueError as e:
         abort(400, str(e))
     data = download_ics_table(
-        threshold, topic, postcode_area, beneficiary, uk_region, uoa, uoa_name, funder
+        threshold, topic, postcode_area, beneficiary, uk_region, uoa, uoa_name, funder,
+        country_filters=CountryFilters(
+            countries_specific_extracted,
+            countries_union_extracted,
+            countries_region_extracted,
+            countries_global_extracted,
+        ),
     )
     return data
 

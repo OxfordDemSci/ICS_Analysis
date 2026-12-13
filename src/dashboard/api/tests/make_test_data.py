@@ -42,7 +42,7 @@ def insert_test_data(db_session):
             df["uk_map_colourramp"] = df["uk_map_colourramp"].apply(ast.literal_eval)
             df["global_colourramp"] = df["global_colourramp"].apply(ast.literal_eval)
             df["uoa_bar_colours"] = df["uoa_bar_colours"].apply(json.dumps)
-        data = df.to_dict(orient="records")
+        data = df.astype(object).where(df.notna(), None).to_dict(orient="records")
         for row in data:
             db_row = model(**row)
             db_session.add(db_row)

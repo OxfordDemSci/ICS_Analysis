@@ -8,6 +8,7 @@ from .data_queries import (
 )
 from .data_types import (
     BeneficiaryType,
+    CountryFilters,
     FunderType,
     PostCodeAreaType,
     ThresholdType,
@@ -87,6 +88,8 @@ def get_data(
     uoa: str | None = None,
     uoa_name: str | None = None,
     funder: str | None = None,
+    *,
+    country_filters: CountryFilters = CountryFilters(),
 ) -> Dict[str, List[Dict[str, str]]]:
     data = query_dashboard_data(
         threshold,
@@ -99,5 +102,6 @@ def get_data(
         uoa,
         uoa_name,
         funder,
+        country_filters=country_filters,
     )
     return data

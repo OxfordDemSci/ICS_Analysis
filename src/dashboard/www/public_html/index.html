@@ -10,12 +10,12 @@
           content="Oxford: Investigators: Melinda C. Mills, Douglas Leasure, Charles Rahal, Sander Wagner, Maksym Bondarenko, David Kerr, Bo Zhao, Linda Li, Yifan Lu, and Mark Verhagen; Research Support: Hamza Shams, Bradley Smith, Michelle Thorpe"/>
     <title>SHAPE of Impact</title>
     <link href="https://cdn.jsdelivr.net/npm/simple-datatables@7.1.2/dist/style.min.css" rel="stylesheet"/>
-    <link href="css/styles.css" rel="stylesheet"/>
+    <link href="css/styles.css?version=20261213" rel="stylesheet"/>
     <script src="https://use.fontawesome.com/releases/v6.3.0/js/all.js" crossorigin="anonymous"></script>
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
           integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""/>
     <link href="https://cdn.datatables.net/v/dt/dt-1.13.5/datatables.min.css" rel="stylesheet"/>
-    <link href="css/styles_custom.css?version=1.4" rel="stylesheet"/>
+    <link href="css/styles_custom.css?version=20261213" rel="stylesheet"/>
     
     <link href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css" rel="stylesheet"/>
     <link href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css" rel="stylesheet"/>
@@ -472,7 +472,8 @@
                                                     <div class="d-inline-flex  col-form-label text-right"
                                                          style="padding-top: 0rem;padding-bottom: 0rem;">
 
-                                                       <select id="Options_of_Impact_Beneficiariest"
+                                                       <!-- UK town data is unavailable pending issue #68. -->
+                                                        <select id="Options_of_Impact_Beneficiariest" hidden disabled
                                                                 class="form-select form-select-sm"
                                                                 style="padding-top: 0rem;padding-bottom: 0rem;">
                                                             <option value="Global" selected>Global</option>
@@ -580,80 +581,62 @@
 </div>
 <!-- end  modals View Details -->
 
-<!--  modals Settings -->
-<div class="modal fade " data-backdrop="false" id="idMdSettings" tabindex="-1" aria-labelledby="ModalSettings"
+<!-- Settings -->
+<div class="modal fade" id="idMdSettings" tabindex="-1" aria-labelledby="ModalSettingsLabel"
      style="opacity: 0.95;z-index: 2200">
-    <div class="modal-dialog" role="document" id="idModalSettings-dialog">
+    <div class="modal-dialog modal-dialog-scrollable" role="document" id="idModalSettings-dialog">
         <div class="modal-content">
             <div class="modal-header">
-                <h5 class="modal-title" id="ModalSettingsLabel"></h5>
+                <h5 class="modal-title" id="ModalSettingsLabel">Settings</h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
 
             <div class="modal-body">
                 <div class="container">
-
-                    <div class="row">
-
-                        <div class="col-sm-6">
-                            <label class="form-check-label" for="chCountryLabels">Show country name labels:</label>
-                        </div>
-
-                        <div class="col-sm-6">
-                            <div class="">
-                                <input class="form-check-input" type="checkbox" id="chCountryLabels" checked>
-                            </div>
-                        </div>
-
+                    <div class="d-flex align-items-center justify-content-between mb-3">
+                        <label for="numberFundersLimit">Number of funders to show</label>
+                        <select id="numberFundersLimit" class="form-select form-select-sm w-auto">
+                            <option value="10" selected>10</option>
+                            <option value="20">20</option>
+                            <option value="30">30</option>
+                            <option value="40">40</option>
+                            <option value="50">50</option>
+                            <option value="60">60</option>
+                        </select>
+                    </div>
+                    <div class="form-check mb-2">
+                        <input class="form-check-input" type="checkbox" id="chKeepPOSTarea" checked>
+                        <label class="form-check-label" for="chKeepPOSTarea">Show other postcodes when one is selected</label>
+                    </div>
+                    <div class="form-check mb-3">
+                        <input class="form-check-input" type="checkbox" id="chCountryLabels" checked>
+                        <label class="form-check-label" for="chCountryLabels">Show country names on the beneficiaries map</label>
                     </div>
 
-                    <div class="row">
-                        <div class="col-sm-12">
-                            <div class="d-flex justify-content-between flex-wrap flex-md-nowrap align-items-center pt-2 pb-2 mb-1 border-bottom"></div>
+                    <fieldset class="border-top pt-3" id="beneficiaryOptions">
+                        <legend class="fs-6 fw-bold">Beneficiary countries</legend>
+                        <p class="small">Choose how the map counts countries mentioned in impact case studies.
+                            Each case study counts once per country.</p>
+                        <div class="alert alert-danger py-2" id="idAlertBeneficiaryOptions" role="alert" hidden>
+                            Select at least one option for beneficiary countries.
                         </div>
-                    </div>
-
-                    <div class="row mt-2">
-
-                        <div class="col-sm-6">
-                            <label class="form-check-label" for="chCountryLabels">Number of funders to show on chart
-                                plot:</label>
+                        <div class="form-check mb-2">
+                            <input class="form-check-input" type="checkbox" id="chCountries_specific_extracted" name="countries_specific_extracted" checked>
+                            <label class="form-check-label" for="chCountries_specific_extracted">Countries named individually</label>
                         </div>
-
-                        <div class="col-sm-6">
-                            <select id="numberFundersLimit" class="form-select form-select-sm"
-                                    style="padding-top: 0rem;padding-bottom: 0rem;">
-                                <option value="10" selected>10</option>
-                                <option value="20">20</option>
-                                <option value="30">30</option>
-                                <option value="40">40</option>
-                                <option value="50">50</option>
-                                <option value="60">60</option>
-                            </select>
+                        <div class="form-check mb-2">
+                            <input class="form-check-input" type="checkbox" id="chCountries_union_extracted" name="countries_union_extracted" checked>
+                            <label class="form-check-label" for="chCountries_union_extracted">Countries in a named union, such as the European Union</label>
                         </div>
-
-                    </div>
-
-                    <div class="row">
-                        <div class="col-sm-12">
-                            <div class="d-flex justify-content-between flex-wrap flex-md-nowrap align-items-center pt-2 pb-2 mb-1 border-bottom"></div>
+                        <div class="form-check mb-2">
+                            <input class="form-check-input" type="checkbox" id="chCountries_region_extracted" name="countries_region_extracted" checked>
+                            <label class="form-check-label" for="chCountries_region_extracted">Countries in a named region, such as West Africa</label>
                         </div>
-                    </div>
-
-                    <div class="row">
-
-                        <div class="col-sm-6">
-                            <label class="form-check-label" for="chKeepPOSTarea">Show other postcodes when one is
-                                selected:</label>
+                        <div class="form-check mb-2">
+                            <input class="form-check-input" type="checkbox" id="chCountries_global_extracted" name="countries_global_extracted">
+                            <label class="form-check-label" for="chCountries_global_extracted">All countries when a case study reports global impact</label>
                         </div>
-
-                        <div class="col-sm-6">
-                            <div class="">
-                                <input class="form-check-input" type="checkbox" id="chKeepPOSTarea" checked>
-                            </div>
-                        </div>
-
-                    </div>
+                    </fieldset>
 
 <!--  Threshold option  -->
 <!--                <div class="row">
@@ -965,13 +948,10 @@
                                 impact case studies that match the criteria you have selected in the dashboard. Clicking
                                 a country on the global map will filter the results to include only impact case studies
                                 that listed beneficiaries in that country. Once a country has been selected, it can be
-                                deselected by clicking the "refresh" button <br>
-                                <br>The drop-down menu can be used to zoom in on
-                                the United Kingdom to see the geographic distribution of cities and towns listed as
-                                research beneficiaries. Town names could not be disambiguated for some impact case studies
-                                (e.g. where there was more than one UK town with the same name). We selected the most
-                                populous town which may be incorrect in some cases. Results in the dashboard cannot be
-                                filtered by individual beneficiary towns in the UK.
+                                deselected by clicking the "refresh" button.
+                                <br><br>By default, the map includes countries named individually or as part of a
+                                union or region. Open <strong>Settings</strong> in the top-right menu to change
+                                these options or include all countries when a case study reports global impact.
                             </p>
                         </div>
                     </div>
@@ -1094,26 +1074,26 @@
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"
         integrity="sha384-geWF76RCwLtnZ8qwWowPQNguL3RmwHVBC9FhGdlKrxdiJJigb/j/68SIy3Te4Bkz"
         crossorigin="anonymous"></script>
-<script src="js/scripts.js"></script>
+<script src="js/scripts.js?version=20261213"></script>
 <!--        <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/2.8.0/Chart.min.js" crossorigin="anonymous"></script>-->
 <script src="https://cdn.jsdelivr.net/npm/echarts@5.4.2/dist/echarts.min.js"></script>
 
 <script src="https://cdn.jsdelivr.net/npm/simple-datatables@7.1.2/dist/umd/simple-datatables.min.js"
         crossorigin="anonymous"></script>
-<script src="js/datatables-simple-demo.js"></script>
+<script src="js/datatables-simple-demo.js?version=20261213"></script>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
         integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
 
 
 <script src="https://cdn.datatables.net/v/dt/dt-1.13.5/datatables.min.js"></script>
-<script src="js/DataTables/dataRender/ellipsis.min.js"></script>
+<script src="js/DataTables/dataRender/ellipsis.min.js?version=20261213"></script>
 
 <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
 </body>
 </html>
 
-<script src="./js/main.js?version=8.1" type="module"></script>
+<script src="./js/main.js?version=20261213" type="module"></script>
 
 <script type="text/javascript">
 
